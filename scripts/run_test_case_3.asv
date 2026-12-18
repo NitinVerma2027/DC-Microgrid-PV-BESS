@@ -1,0 +1,86 @@
+% =========================================================================
+% TEST CASE 3: Storage Charging & Discharging Cycles
+% Mode: BESS in Direct Current / Power Control (Mode 2)
+% =========================================================================
+clearvars -except params; clc;
+if ~exist('params', 'var')
+    params; 
+end
+
+% Test Configurations
+Load_Step_Enable = 0;
+G_final          = 1000;
+I_bat_ref_cmd    = 12.5;     % Step current command to trigger charge/discharge
+bess_mode        = 2;        % Set Manual Switch to Mode 2
+
+% Run Simulation
+disp('Running Test Case 3: Battery Charge/Discharge Cycles...');
+simOut = sim('models/dc_microgrid_top.slx', 'StopTime', '4.0');
+
+% Extract Logged Data safely regardless of workspace signal format
+if isstruct(simOut.i_bat_log)
+    % Structure with time format
+    t     = simOut.i_bat_log.time;
+    I_bat = simOut.i_bat_log.signals.values;
+elseif isa(simOut.i_bat_log, 'timeseries')
+    % Standard Timeseries format
+    t     = simOut.i_bat_log.Time;
+    I_bat = simOut.i_bat_log.Data;
+else
+    % Direct Array format fallback
+    t     = simOut.tout;
+    I_bat = simOut.i_bat_log;
+end
+
+% Extract SOC signal safely
+if isstruct(simOut.soc_log)
+    SOC = simOut.soc_log.signals.values;
+elseif isa(simOut.soc_log, 'timeseries')
+    SOC = simOut.soc_log.Data;
+else
+    SOC = simOut.soc_log;
+end
+
+% Filter out PWM switching ripple for clean current display
+I_bat_dc = movmean(I_bat, 500);
+
+% Quantitative Metric Calculations
+i_bat_steady = mean(I_bat_dc(t > 1.5 & t < 3.5));
+soc_initial  = SOC(1);
+soc_final    = SOC(end);
+soc_delta    = soc_final - soc_initial;
+
+fprintf('\n====================================================\n');
+fprintf('       TEST CASE 3: VERIFICATION RESULTS            \n');
+fprintf('====================================================\n');
+fprintf('Battery Current Command:  %.2f A\n', I_bat_ref_cmd);
+fprintf('Measured Steady Current:  %.2f A\n', i_bat_steady);
+fprintf('Tracking Error:           %.2f %%\n', abs(i_bat_steady - I_bat_ref_cmd)/I_bat_ref_cmd * 100);
+fprintf('Initial SOC:              %.2f %%\n', soc_initial);
+fprintf('Final SOC:                %.2f %%\n', soc_final);
+fprintf('SOC Change (Delta):       %.4f %%\n', soc_delta);
+fprintf('====================================================\n\n');
+
+% Plot Performance
+if ~exist('plots', 'dir')
+    mkdir('plots');
+end
+
+hFig = figure('Name', 'Test Case 3: Storage Charging and Discharging', 'Color', 'w');
+
+subplot(2,1,1); 
+plot(t, I_bat_dc, 'm', 'LineWidth', 1.5); hold on;
+yline(I_bat_ref_cmd, 'k--', 'LineWidth', 1.2, 'Label', 'I_{ref}');
+ylabel('I_{bat} [A]'); 
+title('Battery Current (Discharge > 0, Charge < 0)'); 
+grid on;
+
+subplot(2,1,2); 
+plot(t, SOC, 'r', 'LineWidth', 1.5); 
+ylabel('SOC [%]'); 
+xlabel('Time [s]'); 
+title('Battery State of Charge'); 
+grid on;
+
+saveas(hFig, 'plots/test_case_3_results.png');
+disp('Test Case 3 Execution Complete. Figure saved to plots/test_case_3_results.png');
